@@ -22,7 +22,7 @@ export function reduce(s: PState, e: PEvent, sc: Scenario): { state: PState; eff
   if (e.type === 'hidden') return result([{ type: 'pauseVideo' }, { type: 'pauseAudio' }], { hidden: true });
   if (e.type === 'tap') {
     if (s.phase.name === 'start' && e.target !== 'cta') return result(
-      [{ type: 'playVideo' }, { type: 'startAudio' }, { type: 'hideOverlays' }], { phase: { name: 'playing' }, started: true });
+      [...(e.target === 'overlay' ? [{ type: 'playClick' } as const] : []), { type: 'playVideo' }, { type: 'startAudio' }, { type: 'hideOverlays' }], { phase: { name: 'playing' }, started: true });
     if (s.phase.name === 'stopped' && e.target !== 'cta') {
       const stop = sc.stops.find(stop => stop.id === (s.phase as Extract<Phase, {name:'stopped'}>).stopId);
       if (!stop || (stop.resumeOn === 'overlay' && e.target !== 'overlay')) return result();
@@ -44,4 +44,5 @@ export function reduce(s: PState, e: PEvent, sc: Scenario): { state: PState; eff
     { type: 'showOverlays', group: 'final' }], { phase: { name: 'final' } });
   return result();
 }
+
 
