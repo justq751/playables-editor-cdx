@@ -1,0 +1,73 @@
+import {unzipSync} from 'fflate';
+import {test,expect} from '@playwright/test';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {buildAdHtml} from '../src/export/buildHtml';
+import type {RuntimeConfig} from '../src/scenario/types';
+function config():RuntimeConfig{
+ const data=(path:string,mime:string)=>'data:'+mime+';base64,'+readFileSync(path).toString('base64');
+ const hand={id:'hand',asset:'hand',x:.5,y:.65,w:.25,anim:'bounce' as const};
+ return {adapter:'mraid-playturbo',assets:{v:data('tests/fixtures/sample.mp4','video/mp4'),hand:data('src/library/assets/hand.png','image/png'),cta:data('src/library/assets/cta.png','image/png'),track:data('tests/fixtures/sample-track.mp3','audio/mpeg')},
+ scenario:{version:1,video:'v',poster:null,audio:{mode:'track',track:'track',music:null,click:null},start:{overlays:[]},stops:[{id:'a',time:.6,overlays:[hand],resumeOn:'anywhere'}],final:{time:1.2,cta:{...hand,id:'cta',asset:'cta',y:.8,w:.5},fullscreenCta:false},store:{ios:'https://apps.apple.com/app/id6618155197',android:'https://play.google.com/store/apps/details?id=com.example.app'}}};
+}
+test('exported standalone ad stops exactly, resumes, mutes and opens store once',async({page},info)=>{
+ const path=info.outputPath('ad.html');writeFileSync(path,buildAdHtml(config(),readFileSync('runtime-dist/runtime.js','utf8')));
+ await page.setViewportSize({width:390,height:844});
+ await page.addInitScript(()=>{const w=window as any;w.__opened=[];w.mraid={getState:()=> 'default',addEventListener(){},open:(url:string)=>w.__opened.push(url)}});
+ await page.goto(pathToFileURL(path).href);
+ await page.mouse.click(100,300);
+ await expect(page.locator('[data-pa="overlay"]')).toBeVisible({timeout:10000});
+ expect(await page.locator('video').evaluate(v=>({paused:v.paused,time:v.currentTime}))).toEqual({paused:true,time:.6});
+ await page.locator('[data-pa="mute"]').click();
+ await expect(page.locator('[data-pa="mute"]')).toHaveAttribute('aria-pressed','true');
+ await page.mouse.click(100,300);
+ await expect(page.locator('[data-pa="cta"]')).toBeVisible({timeout:10000});
+ await page.locator('[data-pa="cta"]').click();
+ expect(await page.evaluate(()=>(window as any).__opened)).toEqual(['https://play.google.com/store/apps/details?id=com.example.app']);
+});
+test('MRAID loading waits until ready',async({page},info)=>{
+ const path=info.outputPath('loading.html');writeFileSync(path,buildAdHtml(config(),readFileSync('runtime-dist/runtime.js','utf8')));
+ await page.addInitScript(()=>{const w=window as any;w.mraid={getState:()=> 'loading',addEventListener:(event:string,cb:()=>void)=>{if(event==='ready')w.__ready=cb},open(){}}});
+ await page.goto(pathToFileURL(path).href);await expect(page.locator('#pa-root')).toBeEmpty();
+ await page.evaluate(()=>(window as any).__ready());await expect(page.locator('video')).toHaveCount(1);
+});
+test('editor exports only after valid links and plays preview',async({page},info)=>{
+ await page.goto(pathToFileURL(resolve('dist/editor.html')).href);
+ await page.getByTestId('ui-lang').selectOption('en');
+ await page.getByTestId('asset-upload').setInputFiles('tests/fixtures/sample.mp4');
+ await expect(page.getByTestId('asset-item')).toHaveCount(2);
+ await page.getByTestId('scrub-time').fill('0.6');
+ await page.getByTestId('add-stop').click();
+ await page.getByRole('button',{name:'Library',exact:true}).click();
+ await page.getByTestId('library-item-hand').click();
+ await page.getByRole('button',{name:'Final',exact:true}).click();
+ await page.getByLabel('End of video',{exact:true}).uncheck();
+ await page.getByTestId('final-time').fill('1.2');
+ await page.getByTestId('library-item-cta').click();
+ await page.getByTestId('asset-upload').setInputFiles('tests/fixtures/sample-track.mp3');
+ await page.getByTestId('audio-mode').selectOption('track');
+ await page.getByTestId('audio-track').selectOption({label:'sample-track.mp3'});
+ await page.getByTestId('export-btn').click();
+ await expect(page.getByTestId('export-download')).toBeDisabled();
+ await page.getByRole('button',{name:'Close',exact:true}).click();
+ await page.getByTestId('store-ios').fill('6618155197');await page.getByTestId('store-android').fill('com.example.app');
+ await page.getByTestId('preview-btn').click();await expect(page.getByTestId('preview-stage').locator('video')).toHaveCount(1);
+ await page.getByRole('button',{name:'Close',exact:true}).click();
+ await page.getByTestId('export-btn').click();await expect(page.getByTestId('export-download')).toBeEnabled();
+ const download=page.waitForEvent('download');await page.getByTestId('export-download').click();const html=await download;expect(html.suggestedFilename()).toMatch(/\.html$/);
+ const ad=await page.context().newPage();await ad.setViewportSize({width:390,height:844});
+ await ad.addInitScript(()=>{const w=window as any;w.__opened=[];w.mraid={getState:()=> 'default',addEventListener(){},open:(url:string)=>w.__opened.push(url)}});
+ const saved=info.outputPath('downloaded.html');await html.saveAs(saved);await ad.goto(pathToFileURL(saved).href);await ad.mouse.click(100,300);
+ await expect(ad.locator('[data-pa=overlay]')).toBeVisible();
+ expect(await ad.locator('video').evaluate(v=>({paused:v.paused,time:v.currentTime}))).toEqual({paused:true,time:.6});
+ await ad.mouse.click(100,300);await expect(ad.locator('[data-pa=cta]')).toBeVisible();await ad.locator('[data-pa=cta]').click();
+ expect(await ad.evaluate(()=>(window as any).__opened)).toEqual(['https://play.google.com/store/apps/details?id=com.example.app']);await ad.close();
+ await page.getByRole('button',{name:'Close',exact:true}).click();
+ await page.getByTestId('lang-add').selectOption('en');
+ await page.screenshot({path:info.outputPath('editor.png'),fullPage:true});
+ await page.getByTestId('export-btn').click();
+ const second=page.waitForEvent('download');await page.getByTestId('export-download').click();const zip=await second;
+ expect(zip.suggestedFilename()).toBe('Untitled.zip');
+ expect(Object.keys(unzipSync(readFileSync((await zip.path())!))).sort()).toEqual(['Untitled_EN.html','Untitled_RU.html']);
+});
