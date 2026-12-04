@@ -1,0 +1,7 @@
+/*.html
+/*.zip
+node_modules/
+dist/
+runtime-dist/
+test-results/
+playwright-report/
