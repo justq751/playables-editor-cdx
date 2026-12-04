@@ -114,3 +114,19 @@ it('uses video frame callbacks and cancels them while hidden or destroyed',()=>{
   }
 });
 
+
+it('checks crossed stops on ended even when no final frame callback arrives',()=>{
+  const video=mount({...cfg,scenario:{...cfg.scenario,final:{...cfg.scenario.final,time:'end'}}});
+  tap();video.currentTime=8;video.dispatchEvent(new Event('ended'));
+  expect(video.currentTime).toBe(4.8);expect(root.querySelector('[data-pa="cta"]')).toBeNull();
+  expect(root.querySelector('[data-pa="overlay"]')).not.toBeNull();
+});
+
+
+it('handles coincident stops and timed final after resuming each stop',()=>{
+  const scenario={...cfg.scenario,stops:cfg.scenario.stops.map(stop=>({...stop,time:4.8,resumeOn:'anywhere' as const})),final:{...cfg.scenario.final,time:4.8}};
+  const video=mount({...cfg,scenario});tap();tick(video,5);
+  expect(root.querySelector('[data-pa="cta"]')).toBeNull();
+  tap();tick(video,5);expect(root.querySelector('[data-pa="cta"]')).toBeNull();
+  tap();tick(video,5);expect(root.querySelector('[data-pa="cta"]')).not.toBeNull();expect(video.currentTime).toBe(4.8);
+});

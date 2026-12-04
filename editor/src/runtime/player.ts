@@ -76,7 +76,7 @@ export function createPlayer(root: HTMLElement, cfg: RuntimeConfig, adapter: Net
     switch (effect.type) {
       case 'playVideo': applyMute(); play(video); break;
       case 'pauseVideo': pause(video); break;
-      case 'seek': video.currentTime = effect.time; previous = effect.time; break;
+      case 'seek': video.currentTime = effect.time; previous = effect.time - Number.EPSILON * Math.max(1, effect.time); break;
       case 'showOverlays': show(effect.group); break;
       case 'hideOverlays': hide(); break;
       case 'syncTrack': syncTrack(); break;
@@ -99,19 +99,21 @@ export function createPlayer(root: HTMLElement, cfg: RuntimeConfig, adapter: Net
     for (const effect of result.effects) run(effect);
     schedule();
   };
-  const tick = () => {
-    frame = null;
-    if (destroyed) return;
+  const advance = () => {
     if (state.phase.name === 'playing' && !state.hidden) {
       const current = video.currentTime;
       const limit = typeof sc.final.time === 'number' ? Math.min(current, sc.final.time) : current;
       const stop = findCrossedStop(previous, limit, sc.stops, state.done);
       if (stop) dispatch({ type: 'crossed', stopId: stop });
-      else if (typeof sc.final.time === 'number' && previous < sc.final.time && current >= sc.final.time) {
+      else if (typeof sc.final.time === 'number' && current >= sc.final.time) {
         dispatch({ type: 'final' }); video.currentTime = sc.final.time; previous = sc.final.time;
       } else previous = current;
     }
-    schedule();
+  };
+  const tick = () => {
+    frame = null;
+    if (destroyed) return;
+    advance(); schedule();
   };
   const schedule = () => {
     if (destroyed || frame !== null || state.hidden || state.phase.name !== 'playing') return;
@@ -133,7 +135,7 @@ export function createPlayer(root: HTMLElement, cfg: RuntimeConfig, adapter: Net
   const pagehide = () => { pageHidden = true; visibility(); };
   const pageshow = () => { pageHidden = false; visibility(); };
   const viewable = (visible: boolean) => { mraidVisible = visible; visibility(); };
-  const ended = () => { if (sc.final.time === 'end') dispatch({ type: 'final' }); };
+  const ended = () => { advance(); if (sc.final.time === 'end') dispatch({ type: 'final' }); };
   stage.addEventListener('pointerup', onPointer);
   stage.addEventListener('keydown', onKeyboard);
   video.addEventListener('loadedmetadata', layout);
@@ -160,5 +162,3 @@ export function createPlayer(root: HTMLElement, cfg: RuntimeConfig, adapter: Net
     stage.remove();
   } };
 }
-
-
