@@ -50,6 +50,11 @@ export function App() {
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
   }, []);
+  useEffect(() => {
+    if (group !== 'start' && group !== 'final' && !project.scenario.stops.some(stop => stop.id === group)) {
+      setGroup('start'); setOverlay(undefined);
+    }
+  }, [group, project.scenario.stops]);
   const selectGroup = (id: string, at?: number) => {
     setGroup(id); setOverlay(undefined); if (at !== undefined) setTime(at);
   };
@@ -60,7 +65,7 @@ export function App() {
     } finally { setBusy(false); }
   };
   const open = (file: File) => run(async () => {
-    if ((Object.keys(useProject.getState().project.assets).length || useProject.getState().project.name !== 'Untitled') && !confirm(t('ui.confirm'))) return;
+    if ((useProject.temporal.getState().pastStates.length || Object.keys(useProject.getState().project.assets).length || useProject.getState().project.name !== 'Untitled') && !confirm(t('ui.confirm'))) return;
     const saved = await loadProjectFile(file);
     saved.blobs.forEach((blob, id) => blobs.set(id, blob));
     useProject.getState().replaceProject(saved.project);

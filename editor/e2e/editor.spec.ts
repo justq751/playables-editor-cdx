@@ -148,3 +148,31 @@ test('saves and opens a project with embedded media', async ({ page }) => {
   await page.getByTestId('stop-marker').click();
   await expect(page.getByTestId('overlay-handle')).toBeVisible();
 });
+
+test('opening asks before discarding settings-only edits', async ({ page }) => {
+  await page.getByTestId('store-ios').fill('6618155197');
+  let confirmations = 0;
+  page.once('dialog', async dialog => { confirmations++; await dialog.dismiss(); });
+  await page.getByTestId('open-project').setInputFiles({ name: 'other.playable', mimeType: 'application/zip', buffer: Buffer.from('not a zip') });
+  await expect.poll(() => confirmations).toBe(1);
+  await expect(page.getByTestId('store-ios')).toHaveValue('6618155197');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+for (const action of ['delete', 'undo'] as const) {
+  test(action + ' of the selected stop returns library additions to Start', async ({ page }) => {
+    await upload(page);
+    await page.getByTestId('scrub-time').fill('2');
+    await page.getByTestId('add-stop').click();
+    if (action === 'delete') await page.getByRole('button', { name: 'Remove stop', exact: true }).click();
+    else {
+      await page.getByTestId('stage').click();
+      await page.keyboard.press('Control+z');
+    }
+    await expect(page.getByTestId('stop-marker')).toHaveCount(0);
+    await expect(page.locator('.phase-label')).toHaveText('Start');
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByTestId('library-item-hand').click();
+    await expect(page.getByTestId('overlay-handle')).toBeVisible();
+  });
+}
